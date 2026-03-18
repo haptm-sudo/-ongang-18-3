@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Giải Mã Mật Thư - Thu Thập Mảnh Ghép</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.2.96/css/materialdesignicons.min.css">
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f0fdfa; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        
+        .header { text-align: center; margin-bottom: 20px; }
+        .header h1 { color: #0f766e; margin-bottom: 5px; font-size: 2rem; }
+        .header p { color: #334155; font-size: 1.1rem; max-width: 900px; line-height: 1.5; margin: 0 auto; }
+        
+        .main-container { display: flex; gap: 30px; max-width: 1200px; width: 100%; align-items: stretch; }
+        @media (max-width: 900px) { .main-container { flex-direction: column; } }
+
+        /* KHU VỰC CÂU HỎI (BÊN TRÁI) */
+        .questions-panel { flex: 1; min-width: 350px; display: flex; flex-direction: column; gap: 15px; }
+        
+        .question-card { background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; border-left: 5px solid #3b82f6; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); padding: 15px 20px; transition: 0.3s; }
+        .question-card.locked { border-left-color: #ef4444; background-color: #fef2f2; opacity: 0.8; }
+        .question-card.solved { border-left-color: #10b981; background-color: #f0fdf4; }
+        
+        .question-card h3 { margin: 0 0 10px 0; color: #1e293b; font-size: 1.1rem; }
+        .question-text { font-size: 0.95rem; margin-bottom: 12px; color: #334155; }
+        
+        .input-group { display: flex; gap: 10px; margin-bottom: 8px; }
+        .input-group input { flex-grow: 1; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 6px; outline: none; }
+        .input-group button { padding: 8px 15px; background-color: #3b82f6; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.2s; white-space: nowrap; }
+        .input-group button:hover { background-color: #2563eb; }
+        .input-group button:disabled, .input-group input:disabled { background-color: #e2e8f0; color: #94a3b8; cursor: not-allowed; border-color: #e2e8f0; }
+        
+        .msg { font-size: 0.85rem; font-weight: bold; min-height: 18px; }
+
+        /* KHU VỰC GHÉP HÌNH (BÊN PHẢI) */
+        .puzzle-workspace { flex: 1.5; min-width: 500px; display: flex; flex-direction: column; gap: 20px; }
+        
+        /* Khe chứa mảnh ghép mới thu thập */
+        .pieces-dock { display: flex; justify-content: space-around; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); height: 140px; }
+        .piece-slot { width: 100px; height: 100px; border: 2px dashed #cbd5e1; border-radius: 8px; display: flex; justify-content: center; align-items: center; position: relative; background-color: #f8fafc; }
+        .piece-slot::after { content: '?'; color: #cbd5e1; font-size: 2rem; font-weight: bold; position: absolute; z-index: 0; }
+        
+        /* Sa bàn ghép hình */
+        .target-area { flex-grow: 1; min-height: 500px; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); position: relative; overflow: hidden; display: flex; justify-content: center; align-items: center; }
+        
+        /* Khung viền mờ hướng dẫn */
+        .target-guide { position: absolute; width: 400px; height: 360px; pointer-events: none; opacity: 0.15; transition: opacity 0.5s ease; }
+        .target-guide polygon { fill: #0f766e; }
+
+        /* Các mảnh ghép (Ảnh) */
+        .piece-draggable { width: 130px; height: 130px; position: absolute; cursor: grab; transform-origin: center center; transition: filter 0.2s ease, box-shadow 0.2s ease; z-index: 10; user-select: none; -webkit-user-drag: none; display: none; /* Ẩn lúc đầu */ }
+        .piece-draggable.is-dragging { cursor: grabbing; filter: drop-shadow(0 10px 15px rgba(0,0,0,0.4)); z-index: 100 !important; transition: none; }
+        .piece-draggable.is-selected { filter: drop-shadow(0 0 8px rgba(15, 118, 110, 0.6)); }
+        
+        .piece-inner { width: 100%; height: 100%; position: relative; display: flex; justify-content: center; align-items: center; }
+        .piece-inner img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; /* Quan trọng để không lỗi kéo thả */ }
+        
+        /* Nút xoay mảnh ghép */
+        .rotate-handle { position: absolute; top: -30px; left: calc(50% - 15px); width: 30px; height: 30px; background-color: #ffffff; color: #0f766e; border-radius: 50%; border: 2px solid #0f766e; display: flex; justify-content: center; align-items: center; cursor: move; display: none; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+        .piece-draggable.is-selected .rotate-handle { display: flex; }
+
+        .success-overlay { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 200; opacity: 0; pointer-events: none; transition: 0.5s; text-align: center; padding: 20px; }
+        .success-overlay.show { opacity: 1; pointer-events: auto; }
+        .success-overlay h2 { color: #059669; font-size: 2.5rem; margin-bottom: 10px; }
+        .success-overlay p { font-size: 1.2rem; color: #334155; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>🕵️‍♂️ TRUY TÌM MẢNH GHÉP SIERPIŃSKI</h1>
+        <p>Giải đúng bài toán để nhận mảnh ghép. Sau đó kéo, xoay và lắp ráp chúng vào sa bàn bên phải để khôi phục Mật thư! <strong>Lưu ý: Chỉ được nhập đáp án 1 lần duy nhất!</strong></p>
+    </div>
+
+    <div class="main-container">
+        <!-- BẢNG CÂU HỎI -->
+        <div class="questions-panel" id="questions-container">
+            <!-- Render bằng JS -->
+        </div>
+
+        <!-- BÀN GHÉP HÌNH -->
+        <div class="puzzle-workspace">
+            <div class="pieces-dock">
+                <div class="piece-slot" id="slot-0"></div>
+                <div class="piece-slot" id="slot-1"></div>
+                <div class="piece-slot" id="slot-2"></div>
+                <div class="piece-slot" id="slot-3"></div>
+            </div>
+
+            <div class="target-area" id="target-area">
+                <!-- Bóng mờ hướng dẫn -->
+                <svg class="target-guide" viewBox="0 0 400 360" xmlns="http://www.w3.org/2000/svg">
+                    <polygon points="200,20 20,340 380,340"/>
+                    <polygon points="200,180 110,340 290,340" fill="#ffffff"/>
+                </svg>
+
+                <!-- 4 Mảnh ghép (Ban đầu ẩn) -->
+                <div class="piece-draggable" id="piece-0" data-img="MG1.png">
+                    <div class="piece-inner"><img src="MG1.png" alt="Mảnh 1"></div>
+                    <div class="rotate-handle" title="Kéo để xoay"><i class="mdi mdi-rotate-right"></i></div>
+                </div>
+                <div class="piece-draggable" id="piece-1" data-img="MG2.png">
+                    <div class="piece-inner"><img src="MG2.png" alt="Mảnh 2"></div>
+                    <div class="rotate-handle" title="Kéo để xoay"><i class="mdi mdi-rotate-right"></i></div>
+                </div>
+                <div class="piece-draggable" id="piece-2" data-img="MG3.png">
+                    <div class="piece-inner"><img src="MG3.png" alt="Mảnh 3"></div>
+                    <div class="rotate-handle" title="Kéo để xoay"><i class="mdi mdi-rotate-right"></i></div>
+                </div>
+                <div class="piece-draggable" id="piece-3" data-img="MG4.png">
+                    <div class="piece-inner"><img src="MG4.png" alt="Mảnh 4"></div>
+                    <div class="rotate-handle" title="Kéo để xoay"><i class="mdi mdi-rotate-right"></i></div>
+                </div>
+
+                <div class="success-overlay" id="success-overlay">
+                    <h2>🎉 GIẢI MÃ THÀNH CÔNG!</h2>
+                    <p>Chúc mừng các em đã khôi phục được <strong>Tam giác Sierpiński</strong>.<br>Hãy gọi giáo viên để nhận phần thưởng nhé!</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. DỮ LIỆU CÂU HỎI ---
+        const quizData = [
+            { id: 1, title: "Bài toán 1", question: "Tính giá trị của a. (Chỉ nhập số)", answer: "21" },
+            { id: 2, title: "Bài toán 2", question: "Tính số đo góc C. (Chỉ nhập số đo, không ghi độ)", answer: "48" },
+            { id: 3, title: "Bài toán 3", question: "Tính độ dài đoạn HP (làm tròn 1 chữ số thập phân).", answer: "4.9" },
+            { id: 4, title: "Bài toán 4", question: "Tính độ dài AM. (Chỉ nhập số)", answer: "4" }
+        ];
+
+        // Tạo giao diện câu hỏi
+        const qContainer = document.getElementById('questions-container');
+        quizData.forEach((data, index) => {
+            qContainer.innerHTML += `
+                <div class="question-card" id="qcard-${index}">
+                    <h3>${data.title}</h3>
+                    <div class="question-text">${data.question}</div>
+                    <div class="input-group">
+                        <input type="text" id="input-${index}" placeholder="Nhập đáp án...">
+                        <button id="btn-${index}" onclick="checkAnswer(${index})">Trình đáp án</button>
+                    </div>
+                    <div class="msg" id="msg-${index}"></div>
+                </div>
+            `;
+        });
+
+        // Đưa các mảnh ghép vào slot chờ (nhưng vẫn đang display: none)
+        const pieces = document.querySelectorAll('.piece-draggable');
+        pieces.forEach((piece, index) => {
+            document.getElementById(`slot-${index}`).appendChild(piece);
+            piece.dataset.angle = 0; // Đặt góc ban đầu
+        });
+
+        // --- 2. LOGIC KIỂM TRA ĐÁP ÁN ---
+        function checkAnswer(index) {
+            const inputEl = document.getElementById(`input-${index}`);
+            const btnEl = document.getElementById(`btn-${index}`);
+            const msgEl = document.getElementById(`msg-${index}`);
+            const cardEl = document.getElementById(`qcard-${index}`);
+            const pieceEl = document.getElementById(`piece-${index}`);
+
+            const userAnswer = inputEl.value.trim().toLowerCase().replace(',', '.');
+            const correctAnswer = quizData[index].answer.trim().toLowerCase().replace(',', '.');
+
+            if (userAnswer === "") {
+                msgEl.innerText = "Vui lòng nhập đáp án!"; msgEl.style.color = "#d97706"; return;
+            }
+
+            // Khóa 1 lần nhập
+            inputEl.disabled = true; btnEl.disabled = true;
+
+            if (userAnswer === correctAnswer) {
+                msgEl.innerText = "✅ Chính xác! Bạn nhận được 1 mảnh ghép.";
+                msgEl.style.color = "#10b981";
+                cardEl.classList.add('solved');
+                
+                // MỞ KHÓA MẢNH GHÉP
+                pieceEl.style.display = 'flex';
+                // Xoay lộn xộn một chút để làm khó học sinh
+                pieceEl.dataset.angle = Math.floor(Math.random() * 4) * 90; 
+                updatePieceTransform(pieceEl, 0, 0);
+
+            } else {
+                msgEl.innerText = "❌ Sai rồi! Mảnh ghép này đã bị khóa.";
+                msgEl.style.color = "#ef4444";
+                cardEl.classList.add('locked');
+            }
+        }
+
+        // --- 3. LOGIC LẮP RÁP (KÉO & XOAY) ---
+        const targetArea = document.getElementById('target-area');
+        let selectedPiece = null;
+        let piecesSnapCount = 0;
+
+        // Vị trí (x,y) và góc xoay chính xác cho sa bàn (Tương đối theo kích thước 400x360 của SVG Guide)
+        // Vì không biết chính xác ảnh MG1->MG4 mảnh nào nằm ở đâu, thầy cô dặn HS tự xoay thử. 
+        // Code thiết lập 4 "ổ cắm" từ tính, mảnh nào đưa vào đúng vị trí và góc đều sẽ bị hút vào.
+        const snapPoints = [
+            { x: 198, y: 130, angle: 0 },   // Đỉnh
+            { x: 137, y: 228, angle: 0 },   // Góc trái
+            { x: 261, y: 228, angle: 0 },   // Góc phải
+            { x: 198, y: 195, angle: 180 }  // Mảnh ngược ở giữa
+        ];
+
+        pieces.forEach(piece => {
+            initDraggable(piece);
+            initRotatable(piece);
+        });
+
+        function updatePieceTransform(piece, x = 0, y = 0) {
+            const angle = parseInt(piece.dataset.angle) || 0;
+            piece.style.transform = `translate(${x}px, ${y}px) rotate(${angle}deg)`;
+        }
+
+        function initDraggable(piece) {
+            let isDragging = false;
+            let startPos = { x: 0, y: 0 };
+            let currentPos = { x: 0, y: 0 };
+
+            piece.addEventListener('mousedown', startDrag);
+            piece.addEventListener('touchstart', startDrag, { passive: false });
+
+            function startDrag(e) {
+                if (piece.classList.contains('is-snapped')) return; // Đã ghép vào thì ko kéo được nữa
+                if (e.target.closest('.rotate-handle')) return; // Bỏ qua nếu bấm vào nút xoay
+
+                if (selectedPiece) selectedPiece.classList.remove('is-selected');
+                selectedPiece = piece;
+                selectedPiece.classList.add('is-selected');
+
+                // Nếu đang ở khay chờ, chuyển nó vào targetArea để kéo tự do
+                if (piece.parentElement.classList.contains('piece-slot')) {
+                    const rect = piece.getBoundingClientRect();
+                    const targetRect = targetArea.getBoundingClientRect();
+                    currentPos.x = rect.left - targetRect.left;
+                    currentPos.y = rect.top - targetRect.top;
+                    targetArea.appendChild(piece);
+                    updatePieceTransform(piece, currentPos.x, currentPos.y);
+                }
+
+                isDragging = true;
+                piece.classList.add('is-dragging');
+                
+                const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+
+                const transformMatrix = window.getComputedStyle(piece).transform;
+                let matrix = new DOMMatrix(transformMatrix);
+                currentPos.x = matrix.e; currentPos.y = matrix.f;
+                
+                startPos.x = clientX - currentPos.x;
+                startPos.y = clientY - currentPos.y;
+
+                document.addEventListener('mousemove', drag);
+                document.addEventListener('touchmove', drag, { passive: false });
+                document.addEventListener('mouseup', endDrag);
+                document.addEventListener('touchend', endDrag);
+                e.preventDefault(); 
+            }
+
+            function drag(e) {
+                if (!isDragging) return;
+                const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+
+                currentPos.x = clientX - startPos.x;
+                currentPos.y = clientY - startPos.y;
+                updatePieceTransform(piece, currentPos.x, currentPos.y);
+                e.preventDefault();
+            }
+
+            function endDrag() {
+                if (!isDragging) return;
+                isDragging = false;
+                piece.classList.remove('is-dragging');
+                checkSnap(piece, currentPos);
+                
+                document.removeEventListener('mousemove', drag);
+                document.removeEventListener('touchmove', drag);
+                document.removeEventListener('mouseup', endDrag);
+                document.removeEventListener('touchend', endDrag);
+            }
+        }
+
+        function initRotatable(piece) {
+            const handle = piece.querySelector('.rotate-handle');
+            let isRotating = false;
+            let startAngle = 0;
+            let currentAngle = parseInt(piece.dataset.angle) || 0;
+
+            handle.addEventListener('mousedown', startRotate);
+            handle.addEventListener('touchstart', startRotate, { passive: false });
+
+            function startRotate(e) {
+                if (piece.classList.contains('is-snapped')) return;
+                isRotating = true;
+                currentAngle = parseInt(piece.dataset.angle) || 0;
+
+                const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+
+                const rect = piece.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                
+                startAngle = Math.atan2(clientY - centerY, clientX - centerX) * (180 / Math.PI) - currentAngle;
+
+                document.addEventListener('mousemove', rotate);
+                document.addEventListener('touchmove', rotate, { passive: false });
+                document.addEventListener('mouseup', endRotate);
+                document.addEventListener('touchend', endRotate);
+                e.stopPropagation(); e.preventDefault();
+            }
+
+            function rotate(e) {
+                if (!isRotating) return;
+                const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+                const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+
+                const rect = piece.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                
+                let rawAngle = Math.atan2(clientY - centerY, clientX - centerX) * (180 / Math.PI) - startAngle;
+                currentAngle = Math.round(rawAngle / 45) * 45; // Làm tròn theo bước 45 độ
+
+                piece.dataset.angle = currentAngle;
+                
+                // Lấy lại vị trí x, y hiện tại để chỉ xoay tại chỗ
+                const transformMatrix = window.getComputedStyle(piece).transform;
+                let matrix = new DOMMatrix(transformMatrix);
+                updatePieceTransform(piece, matrix.e, matrix.f);
+                
+                e.preventDefault();
+            }
+
+            function endRotate() {
+                if (!isRotating) return;
+                isRotating = false;
+                
+                const transformMatrix = window.getComputedStyle(piece).transform;
+                let matrix = new DOMMatrix(transformMatrix);
+                checkSnap(piece, { x: matrix.e, y: matrix.f });
+
+                document.removeEventListener('mousemove', rotate);
+                document.removeEventListener('touchmove', rotate);
+                document.removeEventListener('mouseup', endRotate);
+                document.removeEventListener('touchend', endRotate);
+            }
+        }
+
+        // Logic hút từ tính
+        function checkSnap(piece, currentPos) {
+            if (piece.classList.contains('is-snapped')) return;
+
+            let normalizedAngle = (parseInt(piece.dataset.angle) || 0) % 360;
+            if (normalizedAngle < 0) normalizedAngle += 360;
+
+            // Kiểm tra xem mảnh ghép có gần một trong 4 "ổ cắm" không
+            for (let i = 0; i < snapPoints.length; i++) {
+                const target = snapPoints[i];
+                
+                // Kiểm tra sai số góc xoay (cho phép lệch 15 độ)
+                let isAngleCorrect = false;
+                if (target.angle === 0 && (normalizedAngle < 15 || normalizedAngle > 345)) isAngleCorrect = true;
+                else if (Math.abs(normalizedAngle - target.angle) < 15) isAngleCorrect = true;
+
+                if (!isAngleCorrect) continue;
+
+                // Kiểm tra khoảng cách (cho phép lệch 35px)
+                const distance = Math.sqrt(Math.pow(currentPos.x - target.x, 2) + Math.pow(currentPos.y - target.y, 2));
+
+                if (distance < 35) {
+                    // HÚT VÀO
+                    piece.dataset.angle = target.angle;
+                    piece.style.transform = `translate(${target.x}px, ${target.y}px) rotate(${target.angle}deg)`;
+                    piece.classList.add('is-snapped');
+                    piece.classList.remove('is-selected');
+                    piece.querySelector('.rotate-handle').style.display = 'none'; // Ẩn nút xoay
+                    selectedPiece = null;
+                    
+                    piecesSnapCount++;
+                    // Xóa target này để mảnh khác không hút vào nữa
+                    snapPoints.splice(i, 1); 
+                    
+                    checkWinCondition();
+                    break;
+                }
+            }
+        }
+
+        function checkWinCondition() {
+            if (piecesSnapCount === 4) {
+                setTimeout(() => {
+                    document.getElementById('success-overlay').classList.add('show');
+                }, 500);
+            }
+        }
+
+        // --- Click ra ngoài để bỏ chọn ---
+        document.addEventListener('mousedown', (e) => {
+            if (selectedPiece && !e.target.closest('.piece-draggable')) {
+                selectedPiece.classList.remove('is-selected');
+                selectedPiece = null;
+            }
+        });
+
+    </script>
+</body>
+</html>
